@@ -11,6 +11,12 @@
   `ValueError: Shared state requires JSON values, not runtime objects.` when the Durable
   agent entity recorded the turn. No released `agent-framework-openai`,
   `agent-framework-core` or `agent-framework-durabletask` version avoids it yet.
+- **Foundry Search citations carry the cited document path.** The Foundry
+  `azure_ai_search` tool returns the Search service root as the `url` of every citation.
+  The native agent now maps each citation to exactly one retrieved document (unique
+  title or `doc_N` index) from the tool output and adds
+  `additional_properties.filepath`, so clients can link the document through their own
+  authorized download path. Ambiguous titles and unsafe paths stay unlinked.
 
 ## [v7.2.5] - 2026-11-27
 

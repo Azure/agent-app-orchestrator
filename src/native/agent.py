@@ -10,6 +10,7 @@ from agent_framework_foundry import FoundryChatClient
 
 from util.foundry_platform import FOUNDRY_CALL_ID_HEADER
 
+from .citations import with_document_filepaths
 from .config import FunctionalSnapshot, NativeConfig
 from .contracts import AGENT_NAME
 from .knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
@@ -108,12 +109,15 @@ def create_agent(
                 context.stream_cleanup_hooks.append(resources.aclose)
             await compose_presentation(context, call_next, chat_client, selected, definition_id,
                                        workflow_ordinal=workflow_ordinal)
+            # Document paths come from raw Search output, so map them before stripping raw objects.
             if isinstance(context.result, ResponseStream):
-                context.result = context.result.with_transform_hook(_without_annotation_raw).with_result_hook(
-                    _without_annotation_raw,
+                context.result = (
+                    context.result.with_transform_hook(_without_annotation_raw)
+                    .with_result_hook(with_document_filepaths)
+                    .with_result_hook(_without_annotation_raw)
                 )
             elif context.result is not None:
-                context.result = _without_annotation_raw(context.result)
+                context.result = _without_annotation_raw(with_document_filepaths(context.result))
             defer_cleanup = context.stream
         finally:
             if not defer_cleanup:
