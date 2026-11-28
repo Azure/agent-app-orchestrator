@@ -13,7 +13,7 @@ from util.foundry_platform import FOUNDRY_CALL_ID_HEADER
 from .config import FunctionalSnapshot, NativeConfig
 from .contracts import AGENT_NAME
 from .knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
-from .tools import ToolIdentity, compose_tools
+from .tools import ToolIdentity, compose_tools, retrieval_tool_choice
 from .presentation import settings as presentation_settings
 from .presentation_middleware import capture_result, compose as compose_presentation
 
@@ -77,10 +77,12 @@ def create_agent(
             if toolbox is not None and not any(tool.name == KNOWLEDGE_TOOL for tool in managed):
                 raise ValueError("The configured Toolbox does not expose knowledge_base_retrieve.")
             context.tools = [*managed, *await compose_tools(view, identity, resources)]
+            tool_choice = retrieval_tool_choice(view, context.tools)
             context.options = {
                 **dict(context.options or {}),
                 "temperature": view.get("CHAT_TEMPERATURE", 0.2, type=float),
                 "max_tokens": view.get("CHAT_OUTPUT_TOKENS", 2048, type=int),
+                **({"tool_choice": tool_choice} if tool_choice else {}),
             }
             if context.stream:
                 # Native middleware owns lazy-stream cleanup, not a browser socket.

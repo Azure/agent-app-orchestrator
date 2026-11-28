@@ -2,6 +2,7 @@
 
 import functools
 import json
+from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +31,24 @@ def required(config: ConfigView, key: str) -> str:
     if not value:
         raise ValueError(f"{key} is required by the enabled capability.")
     return value
+
+
+SEARCH_RETRIEVAL_MODES = frozenset({"always", "auto"})
+
+
+def retrieval_tool_choice(config: ConfigView, tools: list[Any]) -> str | None:
+    """Require the classic Search call when it is the only tool (RAG retrieves on every turn).
+
+    With tool_choice left to the model, small models answer without searching. Forcing is
+    limited to a lone Search tool so other tools never become mandatory.
+    """
+    mode = config.get("SEARCH_RETRIEVAL_MODE") or "always"
+    if mode not in SEARCH_RETRIEVAL_MODES:
+        raise ValueError(f"SEARCH_RETRIEVAL_MODE must be one of {sorted(SEARCH_RETRIEVAL_MODES)}.")
+    only_search = (
+        len(tools) == 1 and isinstance(tools[0], Mapping) and tools[0].get("type") == "azure_ai_search"
+    )
+    return "required" if mode == "always" and only_search else None
 
 
 class SourceRegistry:
