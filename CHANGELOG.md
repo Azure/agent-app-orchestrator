@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A lone classic Search tool retrieves on every turn.** When the classic Azure AI
+  Search tool is the only tool for a turn, the native agent now sends
+  `tool_choice=required`, as in the RAG pattern. Before this fix, small models such as
+  `gpt-5-nano` answered from general knowledge or announced a search without calling
+  the tool, even when instructed to search, so indexed documents were never used. Other
+  tool combinations still leave the choice to the model. The optional
+  `SEARCH_RETRIEVAL_MODE=auto` setting restores the previous behavior.
+
 ## [v7.2.5] - 2026-11-27
 
 ### Changed
