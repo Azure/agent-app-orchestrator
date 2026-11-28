@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Native turns work with reasoning models such as the default `gpt-5-nano`.** The
+  native agent now sends `temperature` only when `CHAT_TEMPERATURE` is configured;
+  empty values are treated as unset. Before this fix, it always sent `0.2`, and
+  reasoning models rejected every turn with HTTP 400
+  `Unsupported parameter: 'temperature' is not supported with this model`.
+
 ## [v7.2.5] - 2026-11-27
 
 ### Changed
