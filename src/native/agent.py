@@ -5,11 +5,12 @@ from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontext
 from pathlib import Path
 from typing import Any
 
-from agent_framework import Agent, AgentContext, agent_middleware
+from agent_framework import Agent, AgentContext, ResponseStream, agent_middleware
 from agent_framework_foundry import FoundryChatClient
 
 from util.foundry_platform import FOUNDRY_CALL_ID_HEADER
 
+from .citations import with_document_filepaths
 from .config import FunctionalSnapshot, NativeConfig
 from .contracts import AGENT_NAME
 from .knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
@@ -18,6 +19,27 @@ from .presentation import settings as presentation_settings
 from .presentation_middleware import capture_result, compose as compose_presentation
 
 _instructions = (Path(__file__).parent / "prompts" / "main.txt").read_text(encoding="utf-8")
+
+
+def _without_annotation_raw(result: Any) -> Any:
+    """Drop provider SDK objects from citation annotations before Durable records the turn.
+
+    agent-framework-openai keeps the OpenAI citation object in each annotation's
+    raw_representation; Core serialization keeps it and Durable Task rejects
+    non-JSON shared state, which failed every cited Container Apps answer.
+    """
+    messages = getattr(result, "messages", None)
+    contents = getattr(result, "contents", None)
+    for content in (
+        [c for message in messages for c in message.contents] if messages is not None else contents or []
+    ):
+        annotations = getattr(content, "annotations", None)
+        if annotations:
+            content.annotations = [
+                {k: v for k, v in item.items() if k != "raw_representation"} if isinstance(item, dict) else item
+                for item in annotations
+            ]
+    return result
 
 
 def hosted_identity(auth_mode: str = "user_delegated") -> ToolIdentity:
@@ -87,6 +109,15 @@ def create_agent(
                 context.stream_cleanup_hooks.append(resources.aclose)
             await compose_presentation(context, call_next, chat_client, selected, definition_id,
                                        workflow_ordinal=workflow_ordinal)
+            # Document paths come from raw Search output, so map them before stripping raw objects.
+            if isinstance(context.result, ResponseStream):
+                context.result = (
+                    context.result.with_transform_hook(_without_annotation_raw)
+                    .with_result_hook(with_document_filepaths)
+                    .with_result_hook(_without_annotation_raw)
+                )
+            elif context.result is not None:
+                context.result = _without_annotation_raw(with_document_filepaths(context.result))
             defer_cleanup = context.stream
         finally:
             if not defer_cleanup:
