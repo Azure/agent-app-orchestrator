@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Container Apps worker starts without the hosted-only SDKs.** `native/knowledge.py`
+  now imports `agent_framework_foundry_hosting` and `azure.ai.agentserver` only inside
+  the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
+  startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
+  `container_apps` image intentionally does not install those packages.
+
 ## [v7.2.5] - 2026-11-27
 
 ### Changed
