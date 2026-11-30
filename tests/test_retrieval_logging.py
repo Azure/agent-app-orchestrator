@@ -14,11 +14,8 @@ import pytest
 from azure.core.exceptions import ClientAuthenticationError
 
 from boundary_fixtures import search_client
-from connectors.search import (
-    _RETRIEVAL_AUTH_FAILURE_MARKER,
-    _RETRIEVAL_ERROR_MARKER,
-    build_conversation_filter,
-)
+from connectors.obo import _RETRIEVAL_AUTH_FAILURE_MARKER, _RETRIEVAL_ERROR_MARKER
+from connectors.search import build_conversation_filter
 
 
 @pytest.mark.parametrize("operation", ["search", "get_document"])
