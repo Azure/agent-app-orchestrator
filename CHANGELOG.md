@@ -18,6 +18,13 @@
   the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
   startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
   `container_apps` image intentionally does not install those packages.
+- **A lone classic Search tool retrieves on every turn.** When the classic Azure AI
+  Search tool is the only tool for a turn, the native agent now sends
+  `tool_choice=required`, as in the RAG pattern. Before this fix, small models such as
+  `gpt-5-nano` answered from general knowledge or announced a search without calling
+  the tool, even when instructed to search, so indexed documents were never used. Other
+  tool combinations still leave the choice to the model. The optional
+  `SEARCH_RETRIEVAL_MODE=auto` setting restores the previous behavior.
 - **Classic Azure AI Search tool sends a `query_type`.** The native agent now builds
   the `azure_ai_search` tool with `query_type=vector_semantic_hybrid`, which matches
   the provisioned RAG index. Before this fix, Foundry answered every Search call with

@@ -49,5 +49,6 @@ async def test_search_retrieval_tool_reaches_responses_api_as_plain_json():
         "type": "azure_ai_search",
         "azure_ai_search": {"indexes": [{
             "project_connection_id": CONNECTION, "index_name": "ragindex", "top_k": 3,
+            "query_type": "vector_semantic_hybrid",
         }]},
     }]
