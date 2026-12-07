@@ -23,12 +23,32 @@
   the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
   startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
   `container_apps` image intentionally does not install those packages.
+- **A lone classic Search tool retrieves on every turn.** When the classic Azure AI
+  Search tool is the only tool for a turn, the native agent now sends
+  `tool_choice=required`, as in the RAG pattern. Before this fix, small models such as
+  `gpt-5-nano` answered from general knowledge or announced a search without calling
+  the tool, even when instructed to search, so indexed documents were never used. Other
+  tool combinations still leave the choice to the model. The optional
+  `SEARCH_RETRIEVAL_MODE=auto` setting restores the previous behavior.
 - **Classic Azure AI Search tool sends a `query_type`.** The native agent now builds
   the `azure_ai_search` tool with `query_type=vector_semantic_hybrid`, which matches
   the provisioned RAG index. Before this fix, Foundry answered every Search call with
   `tool_user_error` because `query_type` was omitted. The optional `SEARCH_QUERY_TYPE`
   setting overrides the default and is validated against `simple`, `semantic`,
   `vector`, `vector_simple_hybrid` and `vector_semantic_hybrid`.
+- **Cited answers are recorded by the Container Apps Durable worker.** The native agent
+  now removes the provider SDK object (`raw_representation`) from citation annotations
+  on streamed updates and on the final response. Before this fix, every cited answer on
+  `ORCHESTRATION_HOST=container_apps` failed with
+  `ValueError: Shared state requires JSON values, not runtime objects.` when the Durable
+  agent entity recorded the turn. No released `agent-framework-openai`,
+  `agent-framework-core` or `agent-framework-durabletask` version avoids it yet.
+- **Foundry Search citations carry the cited document path.** The Foundry
+  `azure_ai_search` tool returns the Search service root as the `url` of every citation.
+  The native agent now maps each citation to exactly one retrieved document (unique
+  title or `doc_N` index) from the tool output and adds
+  `additional_properties.filepath`, so clients can link the document through their own
+  authorized download path. Ambiguous titles and unsafe paths stay unlinked.
 
 ## [v7.2.5] - 2026-11-27
 
