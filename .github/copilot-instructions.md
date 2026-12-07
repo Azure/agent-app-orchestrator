@@ -42,6 +42,11 @@ Unless a maintainer explicitly authorizes an exception:
 An explicit direct-to-`main` exception is task-specific and does not change the
 default workflow or permit unrelated feature work.
 
+Dependabot security-update PRs are generated against the default branch even
+when version updates target `develop`. The release guard allows only
+same-repository PRs authored by `dependabot[bot]` with a `dependabot/*` head
+branch to target `main`. All required checks still apply.
+
 ## Release workflow
 
 For an `Azure/agent-landing-zone` umbrella release, the exact candidate must pass its required CI and applicable unit, integration, quality, security, contract, and compatibility checks before the pre-release is published. The standard live Azure validation is not a pre-release publication gate. After publication, dispatch `.github/workflows/release-validation.yml` with both providers and promotion enabled. Only that workflow may promote the release to Latest, after both Bicep and Terraform pass. Component-specific publication, validation, compatibility, rollback, and human approval requirements remain in force.
