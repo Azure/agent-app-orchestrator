@@ -12,6 +12,12 @@
   the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
   startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
   `container_apps` image intentionally does not install those packages.
+- **Classic Azure AI Search tool sends a `query_type`.** The native agent now builds
+  the `azure_ai_search` tool with `query_type=vector_semantic_hybrid`, which matches
+  the provisioned RAG index. Before this fix, Foundry answered every Search call with
+  `tool_user_error` because `query_type` was omitted. The optional `SEARCH_QUERY_TYPE`
+  setting overrides the default and is validated against `simple`, `semantic`,
+  `vector`, `vector_simple_hybrid` and `vector_semantic_hybrid`.
 - **Cited answers are recorded by the Container Apps Durable worker.** The native agent
   now removes the provider SDK object (`raw_representation`) from citation annotations
   on streamed updates and on the final response. Before this fix, every cited answer on
