@@ -7,6 +7,12 @@
 
 ### Fixed
 
+- **Classic Azure AI Search tool reaches the model as plain JSON.** Upgrade
+  `agent-framework-foundry` from `1.16.0` to `1.16.2`. Before this fix, with
+  `SEARCH_RETRIEVAL_ENABLED=true` every turn failed with
+  `Object of type AzureAISearchToolResource is not JSON serializable`, because
+  `1.16.0` sanitized hosted tools with a shallow copy that left the nested
+  `azure-ai-projects` model in the Responses payload.
 - **Container Apps worker starts without the hosted-only SDKs.** `native/knowledge.py`
   now imports `agent_framework_foundry_hosting` and `azure.ai.agentserver` only inside
   the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
