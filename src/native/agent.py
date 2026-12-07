@@ -100,9 +100,13 @@ def create_agent(
                 raise ValueError("The configured Toolbox does not expose knowledge_base_retrieve.")
             context.tools = [*managed, *await compose_tools(view, identity, resources)]
             tool_choice = retrieval_tool_choice(view, context.tools)
+            # Reasoning models (the default gpt-5-nano) reject temperature, so it is sent only
+            # when an operator configures CHAT_TEMPERATURE for a model that accepts it.
+            raw_temperature = view.get("CHAT_TEMPERATURE", None, type=None)
+            temperature = None if raw_temperature in (None, "") else float(raw_temperature)
             context.options = {
                 **dict(context.options or {}),
-                "temperature": view.get("CHAT_TEMPERATURE", 0.2, type=float),
+                **({"temperature": temperature} if temperature is not None else {}),
                 "max_tokens": view.get("CHAT_OUTPUT_TOKENS", 2048, type=int),
                 **({"tool_choice": tool_choice} if tool_choice else {}),
             }
