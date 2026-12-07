@@ -10,10 +10,11 @@ from agent_framework_foundry import FoundryChatClient
 
 from util.foundry_platform import FOUNDRY_CALL_ID_HEADER
 
+from .citations import with_document_filepaths
 from .config import FunctionalSnapshot, NativeConfig
 from .contracts import AGENT_NAME
 from .knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
-from .tools import ToolIdentity, compose_tools
+from .tools import ToolIdentity, compose_tools, retrieval_tool_choice
 from .presentation import settings as presentation_settings
 from .presentation_middleware import capture_result, compose as compose_presentation
 
@@ -98,22 +99,27 @@ def create_agent(
             if toolbox is not None and not any(tool.name == KNOWLEDGE_TOOL for tool in managed):
                 raise ValueError("The configured Toolbox does not expose knowledge_base_retrieve.")
             context.tools = [*managed, *await compose_tools(view, identity, resources)]
+            tool_choice = retrieval_tool_choice(view, context.tools)
             context.options = {
                 **dict(context.options or {}),
                 "temperature": view.get("CHAT_TEMPERATURE", 0.2, type=float),
                 "max_tokens": view.get("CHAT_OUTPUT_TOKENS", 2048, type=int),
+                **({"tool_choice": tool_choice} if tool_choice else {}),
             }
             if context.stream:
                 # Native middleware owns lazy-stream cleanup, not a browser socket.
                 context.stream_cleanup_hooks.append(resources.aclose)
             await compose_presentation(context, call_next, chat_client, selected, definition_id,
                                        workflow_ordinal=workflow_ordinal)
+            # Document paths come from raw Search output, so map them before stripping raw objects.
             if isinstance(context.result, ResponseStream):
-                context.result = context.result.with_transform_hook(_without_annotation_raw).with_result_hook(
-                    _without_annotation_raw,
+                context.result = (
+                    context.result.with_transform_hook(_without_annotation_raw)
+                    .with_result_hook(with_document_filepaths)
+                    .with_result_hook(_without_annotation_raw)
                 )
             elif context.result is not None:
-                context.result = _without_annotation_raw(context.result)
+                context.result = _without_annotation_raw(with_document_filepaths(context.result))
             defer_cleanup = context.stream
         finally:
             if not defer_cleanup:
