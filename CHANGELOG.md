@@ -7,6 +7,11 @@
 
 ### Fixed
 
+- **Container Apps worker starts without the hosted-only SDKs.** `native/knowledge.py`
+  now imports `agent_framework_foundry_hosting` and `azure.ai.agentserver` only inside
+  the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
+  startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
+  `container_apps` image intentionally does not install those packages.
 - **Native turns work with reasoning models such as the default `gpt-5-nano`.** The
   native agent now sends `temperature` only when `CHAT_TEMPERATURE` is configured;
   empty values are treated as unset. Before this fix, it always sent `0.2`, and
