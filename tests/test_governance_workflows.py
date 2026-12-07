@@ -53,28 +53,38 @@ def test_final_gate_executes_fail_closed_dependency_check(result):
         assert (process.returncode == 0) is (result == "success"), process.stderr
 
 
-@pytest.mark.parametrize(("branch", "repository", "allowed"), [
-    ("release/1.2.3", "Azure/agent-app-orchestrator", True),
-    ("release/10.20.30", "Azure/agent-app-orchestrator", True),
-    ("release/1.2.3", "fork/agent-app-orchestrator", False),
-    ("release/v1.2.3", "Azure/agent-app-orchestrator", False),
-    ("release/1.2.3-rc1", "Azure/agent-app-orchestrator", False),
-    ("release/1.2.3/extra", "Azure/agent-app-orchestrator", False),
-    ("feature/change", "Azure/agent-app-orchestrator", False),
-    ("develop", "Azure/agent-app-orchestrator", False),
-    ("release/1.2.3\nother", "Azure/agent-app-orchestrator", False),
-    ("$(exit 0)", "Azure/agent-app-orchestrator", False),
+@pytest.mark.parametrize(("branch", "repository", "author", "allowed"), [
+    ("release/1.2.3", "Azure/agent-app-orchestrator", "octocat", True),
+    ("release/10.20.30", "Azure/agent-app-orchestrator", "octocat", True),
+    ("release/1.2.3", "fork/agent-app-orchestrator", "octocat", False),
+    ("release/v1.2.3", "Azure/agent-app-orchestrator", "octocat", False),
+    ("release/1.2.3-rc1", "Azure/agent-app-orchestrator", "octocat", False),
+    ("release/1.2.3/extra", "Azure/agent-app-orchestrator", "octocat", False),
+    ("feature/change", "Azure/agent-app-orchestrator", "octocat", False),
+    ("develop", "Azure/agent-app-orchestrator", "octocat", False),
+    ("release/1.2.3\nother", "Azure/agent-app-orchestrator", "octocat", False),
+    ("$(exit 0)", "Azure/agent-app-orchestrator", "octocat", False),
+    ("dependabot/npm_and_yarn/frontend/cross-spawn-7.1.2",
+     "Azure/agent-app-orchestrator", "dependabot[bot]", True),
+    ("dependabot/npm_and_yarn/frontend/cross-spawn-7.1.2",
+     "Azure/agent-app-orchestrator", "octocat", False),
+    ("dependabot/npm_and_yarn/frontend/cross-spawn-7.1.2",
+     "fork/agent-app-orchestrator", "dependabot[bot]", False),
 ])
-def test_release_guard_executes_exact_same_repository_policy(branch, repository, allowed):
+def test_release_guard_allows_releases_and_same_repository_dependabot_updates(
+    branch, repository, author, allowed
+):
     workflow = load_workflow("release-branch-guard.yml")
     assert workflow["permissions"] == {"contents": "read"}
     assert workflow[True]["pull_request_target"]["branches"] == ["main"]
     steps = workflow["jobs"]["release-branch-required"]["steps"]
     assert len(steps) == 1
+    assert steps[0]["env"]["PULL_REQUEST_AUTHOR"] == "${{ github.event.pull_request.user.login }}"
     process = subprocess.run(
         [shutil.which("bash"), "-c", steps[0]["run"]],
         env={**os.environ, "HEAD_REF": branch, "HEAD_REPOSITORY": repository,
-             "GITHUB_REPOSITORY": "Azure/agent-app-orchestrator"},
+             "GITHUB_REPOSITORY": "Azure/agent-app-orchestrator",
+             "PULL_REQUEST_AUTHOR": author},
         capture_output=True, text=True,
     )
     assert (process.returncode == 0) is allowed, process.stderr
