@@ -7,6 +7,11 @@
 
 ### Fixed
 
+- **Container Apps worker starts without the hosted-only SDKs.** `native/knowledge.py`
+  now imports `agent_framework_foundry_hosting` and `azure.ai.agentserver` only inside
+  the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
+  startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
+  `container_apps` image intentionally does not install those packages.
 - **A lone classic Search tool retrieves on every turn.** When the classic Azure AI
   Search tool is the only tool for a turn, the native agent now sends
   `tool_choice=required`, as in the RAG pattern. Before this fix, small models such as
