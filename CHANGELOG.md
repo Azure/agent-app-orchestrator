@@ -1,9 +1,24 @@
 # Changelog
 
-## [Unreleased]
+## [v7.3.0] - 2026-12-07
+
+### Added
+
+- **Search configuration and citation paths.** Configure classic Search query
+  and retrieval modes and receive document paths on unambiguous citations.
+
+### Changed
 
 - **Shared engineering workflow.** Link contributors to the central process
   and apply `spec-driven` when issue triage recommends the higher-risk path.
+- **Runtime dependency updates.** Update Agent Framework core to 1.25.0,
+  Foundry to 1.16.2, Foundry hosting to 1.0.0b261112, Durable Task to 1.13.0,
+  PyJWT to 2.15.1, tenacity to 9.2.1, and httpx2 to 2.16.2.
+- **Frontend and workflow dependencies.** Update typescript-eslint to 8.74.0,
+  minimatch to 11.0.10, cross-spawn to 7.1.2, Azure setup-azd to 2.4.1,
+  and the agentic workflow setup action to 1.4.0.
+- **Security update routing.** Allow qualifying Dependabot security-update
+  pull requests to target `main` while retaining the required checks.
 
 ### Fixed
 
