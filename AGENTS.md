@@ -166,6 +166,9 @@ instructions before meaningful changes in these areas.
   or separate approval metadata is required.
 - The four repository rulesets protect `main`/`develop`, immutable `v*` tags,
   the same-repository release-branch check for `main`, and `quality-gate`.
+  The `main` guard also allows same-repository Dependabot security-update PRs
+  authored by `dependabot[bot]` from `dependabot/*` branches. This route keeps
+  every required check active.
   Required checks are bound to GitHub Actions, without strict branch-update or
   conversation-resolution requirements. Repository admins have the approved
   Always allow bypass; do not use it without explicit task authorization.
