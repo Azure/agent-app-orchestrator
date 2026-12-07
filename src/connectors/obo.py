@@ -316,12 +316,19 @@ async def require_retrieval_token(
     return token
 
 
+# Standardized log markers for retrieval/auth failure paths. Operators can grep
+# these to spot swallowed errors that would otherwise return empty results
+# silently. See issue Azure/agent-landing-zone#508.
+_RETRIEVAL_AUTH_FAILURE_MARKER = "[Retrieval][AUTH_FAILURE]"
+_RETRIEVAL_ERROR_MARKER = "[Retrieval][ERROR]"
+
+
 def classify_retrieval_error(error: Any) -> tuple[int, str]:
     """Return the existing safe auth/error log level and marker."""
     msg = str(error) if error is not None else ""
     if "401" in msg or "403" in msg:
-        return logging.ERROR, "[Retrieval][AUTH_FAILURE]"
-    return logging.WARNING, "[Retrieval][ERROR]"
+        return logging.ERROR, _RETRIEVAL_AUTH_FAILURE_MARKER
+    return logging.WARNING, _RETRIEVAL_ERROR_MARKER
 
 
 async def acquire_obo_token(
