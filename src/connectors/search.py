@@ -25,12 +25,6 @@ from connectors.obo import (
     classify_retrieval_error as _classify_retrieval_error,
 )
 
-# Standardized log markers for retrieval/auth failure paths. Operators can grep
-# these to spot swallowed errors that would otherwise return empty results
-# silently. See issue Azure/agent-landing-zone#508.
-_RETRIEVAL_AUTH_FAILURE_MARKER = "[Retrieval][AUTH_FAILURE]"
-_RETRIEVAL_ERROR_MARKER = "[Retrieval][ERROR]"
-
 
 _global_index_empty_cache: Dict[str, Dict[str, Any]] = {}
 
