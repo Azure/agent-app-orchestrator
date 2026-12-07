@@ -51,6 +51,20 @@ def retrieval_tool_choice(config: ConfigView, tools: list[Any]) -> str | None:
     return "required" if mode == "always" and only_search else None
 
 
+# Foundry rejects an azure_ai_search tool without query_type (tool_user_error).
+SEARCH_QUERY_TYPES = frozenset({
+    "simple", "semantic", "vector", "vector_simple_hybrid", "vector_semantic_hybrid",
+})
+DEFAULT_SEARCH_QUERY_TYPE = "vector_semantic_hybrid"
+
+
+def search_query_type(config: ConfigView) -> str:
+    value = config.get("SEARCH_QUERY_TYPE") or DEFAULT_SEARCH_QUERY_TYPE
+    if value not in SEARCH_QUERY_TYPES:
+        raise ValueError(f"SEARCH_QUERY_TYPE must be one of {sorted(SEARCH_QUERY_TYPES)}.")
+    return value
+
+
 class SourceRegistry:
     """Shared Cosmos source documents; SQL catalogs are owned by the MCP server."""
 
@@ -215,6 +229,7 @@ async def compose_tools(
             index_connection_id=required(config, "SEARCH_CONNECTION_ID"),
             index_name=required(config, "SEARCH_RAG_INDEX_NAME"),
             top_k=config.get("SEARCH_RAGINDEX_TOP_K", 3, type=int),
+            query_type=search_query_type(config),
         ))
     if enabled(config.get("MULTIMODAL_ENABLED", False, type=None)):
         tools.append(multimodal_tool(config, identity, audit_context))

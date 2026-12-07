@@ -19,6 +19,12 @@
   the tool, even when instructed to search, so indexed documents were never used. Other
   tool combinations still leave the choice to the model. The optional
   `SEARCH_RETRIEVAL_MODE=auto` setting restores the previous behavior.
+- **Classic Azure AI Search tool sends a `query_type`.** The native agent now builds
+  the `azure_ai_search` tool with `query_type=vector_semantic_hybrid`, which matches
+  the provisioned RAG index. Before this fix, Foundry answered every Search call with
+  `tool_user_error` because `query_type` was omitted. The optional `SEARCH_QUERY_TYPE`
+  setting overrides the default and is validated against `simple`, `semantic`,
+  `vector`, `vector_simple_hybrid` and `vector_semantic_hybrid`.
 
 ## [v7.2.5] - 2026-11-27
 
