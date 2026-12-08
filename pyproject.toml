@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Agent Landing Zone Orchestrator"
 requires-python = ">=3.12"
 dependencies = [
-    "agent-framework-core==1.25.0",
+    "agent-framework-core==1.26.0",
     "agent-framework-foundry==1.16.2",
     "azure-identity==1.27.0",
     "azure-appconfiguration-provider==2.5.1",
