@@ -2,23 +2,27 @@
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from agent_framework import (
     Content, FunctionInvocationContext, MiddlewareFailure, UserInputRequiredException,
     function_middleware,
 )
 from agent_framework.exceptions import ToolExecutionException
-from agent_framework_foundry_hosting import FoundryToolbox
-from azure.ai.agentserver.core import get_request_context
 from mcp import MCPError
 
 from util.foundry_platform import require_foundry_call_id
+
+if TYPE_CHECKING:
+    from agent_framework_foundry_hosting import FoundryToolbox
 
 KNOWLEDGE_TOOL = "knowledge_base___knowledge_base_retrieve"
 
 
 def trusted_toolbox_context(_: dict[str, Any]) -> dict[str, str]:
+    # Hosted-only SDK: the container_apps image intentionally does not install it.
+    from azure.ai.agentserver.core import get_request_context
+
     context = get_request_context()
     if context is None or not context.user_id:
         raise ValueError("Managed KB tools require trusted platform caller context.")
@@ -27,7 +31,10 @@ def trusted_toolbox_context(_: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-def knowledge_toolbox(endpoint: str, credential: Any) -> FoundryToolbox:
+def knowledge_toolbox(endpoint: str, credential: Any) -> "FoundryToolbox":
+    # Hosted-only SDK, imported only when FOUNDRY_IQ_ENABLED selects the Toolbox.
+    from agent_framework_foundry_hosting import FoundryToolbox
+
     return FoundryToolbox(
         credential, url=endpoint, name="knowledge_base",
         header_provider=trusted_toolbox_context,

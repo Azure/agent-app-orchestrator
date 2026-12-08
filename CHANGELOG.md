@@ -1,5 +1,70 @@
 # Changelog
 
+## [v7.3.0] - 2026-12-07
+
+### Added
+
+- **Search configuration and citation paths.** Configure classic Search query
+  and retrieval modes and receive document paths on unambiguous citations.
+
+### Changed
+
+- **Shared engineering workflow.** Link contributors to the central process
+  and apply `spec-driven` when issue triage recommends the higher-risk path.
+- **Runtime dependency updates.** Update Agent Framework core to 1.25.0,
+  Foundry to 1.16.2, Foundry hosting to 1.0.0b261112, Durable Task to 1.13.0,
+  PyJWT to 2.15.1, tenacity to 9.2.1, and httpx2 to 2.16.2.
+- **Frontend and workflow dependencies.** Update typescript-eslint to 8.74.0,
+  minimatch to 11.0.10, cross-spawn to 7.1.2, Azure setup-azd to 2.4.1,
+  and the agentic workflow setup action to 1.4.0.
+- **Security update routing.** Allow qualifying Dependabot security-update
+  pull requests to target `main` while retaining the required checks.
+
+### Fixed
+
+- **Native turns work with reasoning models such as the default `gpt-5-nano`.** The
+  native agent now sends `temperature` only when `CHAT_TEMPERATURE` is configured;
+  empty values are treated as unset. Before this fix, it always sent `0.2`, and
+  reasoning models rejected every turn with HTTP 400
+  `Unsupported parameter: 'temperature' is not supported with this model`.
+- **Classic Azure AI Search tool reaches the model as plain JSON.** Upgrade
+  `agent-framework-foundry` from `1.16.0` to `1.16.2`. Before this fix, with
+  `SEARCH_RETRIEVAL_ENABLED=true` every turn failed with
+  `Object of type AzureAISearchToolResource is not JSON serializable`, because
+  `1.16.0` sanitized hosted tools with a shallow copy that left the nested
+  `azure-ai-projects` model in the Responses payload.
+- **Container Apps worker starts without the hosted-only SDKs.** `native/knowledge.py`
+  now imports `agent_framework_foundry_hosting` and `azure.ai.agentserver` only inside
+  the Toolbox functions. Before this fix, `ORCHESTRATION_HOST=container_apps` failed at
+  startup with `ModuleNotFoundError: agent_framework_foundry_hosting`, because the
+  `container_apps` image intentionally does not install those packages.
+- **A lone classic Search tool retrieves on every turn.** When the classic Azure AI
+  Search tool is the only tool for a turn, the native agent now sends
+  `tool_choice=required`, as in the RAG pattern. Before this fix, small models such as
+  `gpt-5-nano` answered from general knowledge or announced a search without calling
+  the tool, even when instructed to search, so indexed documents were never used. Other
+  tool combinations still leave the choice to the model. The optional
+  `SEARCH_RETRIEVAL_MODE=auto` setting restores the previous behavior.
+- **Classic Azure AI Search tool sends a `query_type`.** The native agent now builds
+  the `azure_ai_search` tool with `query_type=vector_semantic_hybrid`, which matches
+  the provisioned RAG index. Before this fix, Foundry answered every Search call with
+  `tool_user_error` because `query_type` was omitted. The optional `SEARCH_QUERY_TYPE`
+  setting overrides the default and is validated against `simple`, `semantic`,
+  `vector`, `vector_simple_hybrid` and `vector_semantic_hybrid`.
+- **Cited answers are recorded by the Container Apps Durable worker.** The native agent
+  now removes the provider SDK object (`raw_representation`) from citation annotations
+  on streamed updates and on the final response. Before this fix, every cited answer on
+  `ORCHESTRATION_HOST=container_apps` failed with
+  `ValueError: Shared state requires JSON values, not runtime objects.` when the Durable
+  agent entity recorded the turn. No released `agent-framework-openai`,
+  `agent-framework-core` or `agent-framework-durabletask` version avoids it yet.
+- **Foundry Search citations carry the cited document path.** The Foundry
+  `azure_ai_search` tool returns the Search service root as the `url` of every citation.
+  The native agent now maps each citation to exactly one retrieved document (unique
+  title or `doc_N` index) from the tool output and adds
+  `additional_properties.filepath`, so clients can link the document through their own
+  authorized download path. Ambiguous titles and unsafe paths stay unlinked.
+
 ## [v7.2.5] - 2026-11-27
 
 ### Changed

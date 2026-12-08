@@ -2,6 +2,7 @@
 
 import functools
 import json
+from collections.abc import Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,6 +30,38 @@ def required(config: ConfigView, key: str) -> str:
     value = config.get(key)
     if not value:
         raise ValueError(f"{key} is required by the enabled capability.")
+    return value
+
+
+SEARCH_RETRIEVAL_MODES = frozenset({"always", "auto"})
+
+
+def retrieval_tool_choice(config: ConfigView, tools: list[Any]) -> str | None:
+    """Require the classic Search call when it is the only tool (RAG retrieves on every turn).
+
+    With tool_choice left to the model, small models answer without searching. Forcing is
+    limited to a lone Search tool so other tools never become mandatory.
+    """
+    mode = config.get("SEARCH_RETRIEVAL_MODE") or "always"
+    if mode not in SEARCH_RETRIEVAL_MODES:
+        raise ValueError(f"SEARCH_RETRIEVAL_MODE must be one of {sorted(SEARCH_RETRIEVAL_MODES)}.")
+    only_search = (
+        len(tools) == 1 and isinstance(tools[0], Mapping) and tools[0].get("type") == "azure_ai_search"
+    )
+    return "required" if mode == "always" and only_search else None
+
+
+# Foundry rejects an azure_ai_search tool without query_type (tool_user_error).
+SEARCH_QUERY_TYPES = frozenset({
+    "simple", "semantic", "vector", "vector_simple_hybrid", "vector_semantic_hybrid",
+})
+DEFAULT_SEARCH_QUERY_TYPE = "vector_semantic_hybrid"
+
+
+def search_query_type(config: ConfigView) -> str:
+    value = config.get("SEARCH_QUERY_TYPE") or DEFAULT_SEARCH_QUERY_TYPE
+    if value not in SEARCH_QUERY_TYPES:
+        raise ValueError(f"SEARCH_QUERY_TYPE must be one of {sorted(SEARCH_QUERY_TYPES)}.")
     return value
 
 
@@ -196,6 +229,7 @@ async def compose_tools(
             index_connection_id=required(config, "SEARCH_CONNECTION_ID"),
             index_name=required(config, "SEARCH_RAG_INDEX_NAME"),
             top_k=config.get("SEARCH_RAGINDEX_TOP_K", 3, type=int),
+            query_type=search_query_type(config),
         ))
     if enabled(config.get("MULTIMODAL_ENABLED", False, type=None)):
         tools.append(multimodal_tool(config, identity, audit_context))
