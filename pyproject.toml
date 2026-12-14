@@ -15,7 +15,7 @@ dependencies = [
 [project.optional-dependencies]
 hosted = ["agent-framework-foundry-hosting==1.0.0b261112"]
 container-apps = [
-    "agent-framework-durabletask==1.0.0b261029",
+    "agent-framework-durabletask==1.0.0",
     "durabletask==1.13.0", "durabletask-azuremanaged==1.12.0",
 ]
 tools = [
