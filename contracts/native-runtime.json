@@ -20,7 +20,7 @@
   "hosted": {
     "entrypoint": "python -m native.hosted",
     "docker_target": "hosted",
-    "history_source": "agent_server",
+    "history_source": "host_managed",
     "one_mode_per_publication": true,
     "shared_appconfig_both_override": "APPLICATION_MODE=both may be deliberately overridden by a conversational/workflow Hosted publication environment",
     "routes": {

@@ -14,7 +14,7 @@ from mcp import MCPError
 from util.foundry_platform import require_foundry_call_id
 
 if TYPE_CHECKING:
-    from agent_framework_foundry_hosting import FoundryToolbox
+    from agent_framework_foundry import FoundryToolbox
 
 KNOWLEDGE_TOOL = "knowledge_base___knowledge_base_retrieve"
 
@@ -33,7 +33,7 @@ def trusted_toolbox_context(_: dict[str, Any]) -> dict[str, str]:
 
 def knowledge_toolbox(endpoint: str, credential: Any) -> "FoundryToolbox":
     # Hosted-only SDK, imported only when FOUNDRY_IQ_ENABLED selects the Toolbox.
-    from agent_framework_foundry_hosting import FoundryToolbox
+    from agent_framework_foundry import FoundryToolbox
 
     return FoundryToolbox(
         credential, url=endpoint, name="knowledge_base",
