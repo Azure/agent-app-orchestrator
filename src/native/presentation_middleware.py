@@ -140,24 +140,82 @@ async def compose(context: AgentContext, call_next: Callable[[], Awaitable[None]
     if selected is None:
         async def ordinary_updates() -> AsyncIterator[AgentResponseUpdate]:
             nonlocal completed
-            tails: dict[str, str] = {}
-            identities: dict[str, str | None] = {}
+            tails: dict[tuple[str | None, str], str] = {}
+            source_text: dict[tuple[str | None, str], str] = {}
+            templates: dict[tuple[str | None, str], Content] = {}
+
+            def flush() -> list[AgentResponseUpdate]:
+                pending = []
+                for key, tail in tails.items():
+                    if tail:
+                        content = templates[key]
+                        content.text = tail
+                        pending.append(AgentResponseUpdate(role="assistant", message_id=key[0], contents=[content]))
+                tails.clear()
+                source_text.clear()
+                templates.clear()
+                return pending
+
             try:
                 async for update in original:
                     guarded = copy.deepcopy(update)
                     if guarded.role in ("assistant", None):
+                        forwarded: list[Content] = []
                         for content in guarded.contents:
                             if content.type == "text":
-                                key = guarded.message_id or "default"
-                                text = guard_primary(tails.get(key, "") + (content.text or ""))
+                                if tails and next(iter(tails))[0] != guarded.message_id:
+                                    if forwarded:
+                                        yield AgentResponseUpdate(role=guarded.role, message_id=guarded.message_id,
+                                                                  contents=forwarded)
+                                        forwarded = []
+                                    for pending in flush():
+                                        yield pending
+                                properties = content.additional_properties or {}
+                                core = properties.get("core", {})
+                                part_id = core.get("stream_part_id") if isinstance(core, dict) else None
+                                key = (guarded.message_id, part_id if isinstance(part_id, str) else "default")
+                                incoming = content.text or ""
+                                previous = source_text.get(key, "")
+                                if content.merge_mode == "replace":
+                                    if not incoming.startswith(previous):
+                                        raise ValueError(
+                                            "Cannot project a divergent replacement text snapshot "
+                                            "onto an append-only Responses stream."
+                                        )
+                                    source_text[key] = incoming
+                                    incoming = incoming[len(previous):]
+                                else:
+                                    source_text[key] = previous + incoming
+                                text = guard_primary(tails.get(key, "") + incoming)
                                 cut = max(0, len(text) - len(MARKER) + 1)
                                 content.text, tails[key] = text[:cut], text[cut:]
-                                identities[key] = guarded.message_id
+                                content.merge_mode = "append"
+                                templates[key] = copy.deepcopy(content)
+                                templates[key].annotations = None
+                                if not content.text and not content.annotations:
+                                    continue
+                            elif content.type != "usage" and tails:
+                                if forwarded:
+                                    yield AgentResponseUpdate(role=guarded.role, message_id=guarded.message_id,
+                                                              contents=forwarded)
+                                    forwarded = []
+                                for pending in flush():
+                                    yield pending
+                            forwarded.append(content)
+                        guarded.contents = forwarded
+                    elif tails:
+                        for pending in flush():
+                            yield pending
+                    if guarded.finish_reason is not None and tails:
+                        if guarded.contents:
+                            yield AgentResponseUpdate(role=guarded.role, message_id=guarded.message_id,
+                                                      contents=guarded.contents)
+                            guarded.contents = []
+                        for pending in flush():
+                            yield pending
                     yield guarded
-                for key, tail in tails.items():
-                    if tail:
-                        yield AgentResponseUpdate(role="assistant", message_id=identities[key],
-                                                  contents=[Content.from_text(tail)])
+                for pending in flush():
+                    yield pending
                 completed = await finish(await original.get_final_response())
             finally:
                 await close_original()
