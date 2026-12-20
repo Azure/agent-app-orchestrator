@@ -4,7 +4,7 @@ import base64
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import Mock
 
 import httpx
 import httpx2
@@ -116,23 +116,127 @@ async def test_default_hosted_obo_with_retrieval_off_still_works(monkeypatch, tm
 
 async def test_parser_uses_typed_start_and_native_pending_response_decoder():
     request = SimpleNamespace(
-        request={"store": True},
-        get_input_items=AsyncMock(return_value=[{"type": "message"}]),
-        get_input_text=AsyncMock(return_value='{"topic":"Synthetic question"}'),
-        get_workflow_responses=AsyncMock(),
+        raw_request={"store": True},
+        get_input_items=Mock(return_value=[{"type": "message"}]),
+        get_input_text=Mock(return_value='{"topic":"Synthetic question"}'),
+        get_workflow_responses=Mock(),
     )
     turn = await hosted.parse_workflow_turn(request)
     assert turn.input == ResearchReviewStart(topic="Synthetic question")
-    request.get_workflow_responses.assert_not_awaited()
+    request.get_workflow_responses.assert_not_called()
     request.get_input_items.return_value = [{"type": "function_call_output", "call_id": "wire-id"}]
     request.get_workflow_responses.return_value = {"pending-native-id": {"decision": "reject"}}
     assert (await hosted.parse_workflow_turn(request)).responses == request.get_workflow_responses.return_value
     request.get_workflow_responses.side_effect = ValueError("stale")
     with pytest.raises(ValueError, match="stale"):
         await hosted.parse_workflow_turn(request)
-    request.request["store"] = False
+    request.raw_request["store"] = False
     with pytest.raises(ValueError, match="store=true"):
         await hosted.parse_workflow_turn(request)
+
+
+@pytest.mark.parametrize("divergent", [None, "reasoning", "text"])
+async def test_reasoning_parts_stream_without_hiding_real_rewrites(monkeypatch, tmp_path, caplog, divergent):
+    from agent_framework import ChatResponse, ResponseStream
+    from agent_framework_openai import OpenAIChatClient
+    from openai.types.responses import (
+        ResponseReasoningSummaryTextDeltaEvent, ResponseReasoningSummaryTextDoneEvent,
+        ResponseTextDeltaEvent, ResponseTextDoneEvent,
+    )
+
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path))
+    monkeypatch.setenv("FOUNDRY_AGENT_SESSION_ID", "synthetic-session")
+    adapter = OpenAIChatClient(model="synthetic", api_key="synthetic")
+    raw = [
+        ResponseReasoningSummaryTextDeltaEvent(
+            type="response.reasoning_summary_text.delta", item_id="rs_synthetic", output_index=0,
+            summary_index=0, sequence_number=1, delta="First.",
+        ),
+        ResponseReasoningSummaryTextDoneEvent(
+            type="response.reasoning_summary_text.done", item_id="rs_synthetic", output_index=0,
+            summary_index=0, sequence_number=2, text="Different." if divergent == "reasoning" else "First.",
+        ),
+        ResponseReasoningSummaryTextDeltaEvent(
+            type="response.reasoning_summary_text.delta", item_id="rs_synthetic", output_index=0,
+            summary_index=1, sequence_number=3, delta="Second.",
+        ),
+        ResponseReasoningSummaryTextDoneEvent(
+            type="response.reasoning_summary_text.done", item_id="rs_synthetic", output_index=0,
+            summary_index=1, sequence_number=4, text="Second.",
+        ),
+        ResponseTextDeltaEvent(
+            type="response.output_text.delta", item_id="msg_synthetic", output_index=1,
+            content_index=0, sequence_number=5, delta="Answer.", logprobs=[],
+        ),
+        ResponseTextDoneEvent(
+            type="response.output_text.done", item_id="msg_synthetic", output_index=1,
+            content_index=0, sequence_number=6, text="Different." if divergent == "text" else "Answer.", logprobs=[],
+        ),
+        ResponseTextDeltaEvent(
+            type="response.output_text.delta", item_id="msg_synthetic", output_index=1,
+            content_index=1, sequence_number=7, delta="More.", logprobs=[],
+        ),
+        ResponseTextDoneEvent(
+            type="response.output_text.done", item_id="msg_synthetic", output_index=1,
+            content_index=1, sequence_number=8, text="More.", logprobs=[],
+        ),
+    ]
+    updates = [adapter._parse_chunk_from_openai(event, {}, {}) for event in raw]
+
+    class IndexedStreamClient(RecordingClient):
+        def _inner_get_response(self, *, messages, stream, options, **kwargs):
+            assert stream
+
+            async def emit():
+                for update in updates:
+                    yield update
+
+            return ResponseStream(emit(), finalizer=lambda _: ChatResponse.from_updates(updates))
+
+    monkeypatch.setattr(
+        hosted, "create_agent", lambda config, **kwargs: create_agent(config, client=IndexedStreamClient(), **kwargs),
+    )
+    server = hosted.build_server(fake_config(mode="conversational"))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://test") as client:
+        response = await client.post("/responses", headers={
+            "x-agent-user-id": "synthetic-user", "x-agent-foundry-call-id": "synthetic-call",
+        }, json={"input": "Synthetic question", "store": True, "stream": True})
+
+    events = []
+    for block in response.text.replace("\r\n", "\n").split("\n\n"):
+        lines = block.splitlines()
+        event = next((line[6:].strip() for line in lines if line.startswith("event:")), None)
+        data = next((line[5:].strip() for line in lines if line.startswith("data:")), None)
+        if event and data:
+            events.append((event, json.loads(data)))
+    assert response.status_code == 200
+    if divergent:
+        assert events[-1][0] == "response.failed"
+        if divergent == "reasoning":
+            assert "divergent replacement text snapshot" in events[-1][1]["response"]["error"]["message"]
+        else:
+            assert "divergent replacement text snapshot" in caplog.text
+        return
+    assert events[-1][0] == "response.completed"
+    output = events[-1][1]["response"]["output"]
+    reasoning = next(item for item in output if item["type"] == "reasoning")
+    answer = next(item for item in output if item["type"] == "message")
+    assert [part["text"] for part in reasoning["summary"]] == ["First.", "Second."]
+    assert [part["text"] for part in answer["content"]] == ["Answer.", "More."], output
+    for event_type, index_key, parts in (
+        ("reasoning_summary_text", "summary_index", reasoning["summary"]),
+        ("output_text", "content_index", answer["content"]),
+    ):
+        for index, part in enumerate(parts):
+            deltas = [
+                data["delta"] for event, data in events
+                if event == f"response.{event_type}.delta" and data[index_key] == index
+            ]
+            done = [
+                data["text"] for event, data in events
+                if event == f"response.{event_type}.done" and data[index_key] == index
+            ]
+            assert ["".join(deltas)] == done == [part["text"]]
 
 
 async def test_actual_product_host_uses_native_server_history(monkeypatch, tmp_path):

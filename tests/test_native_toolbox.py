@@ -19,9 +19,11 @@ from native.config import FunctionalSnapshot, RuntimeSettings
 from native.knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
 from test_native_runtime import BASE, SERVICE, fake_config
 
-ENDPOINT = BASE["AI_FOUNDRY_PROJECT_ENDPOINT"] + "/toolboxes/approved-kb/mcp?api-version=v1"
-CONSENT = "https://consent.example.invalid/authorize"
+PROJECT_ENDPOINT = "https://synthetic.services.ai.azure.com"
+ENDPOINT = PROJECT_ENDPOINT + "/toolboxes/approved-kb/mcp?api-version=v1"
+CONSENT = "https://synthetic.consent.azure-apihub.net/authorize"
 KB_SETTINGS = {
+    "AI_FOUNDRY_PROJECT_ENDPOINT": PROJECT_ENDPOINT,
     "FOUNDRY_IQ_ENABLED": True, "TOOLBOX_ENDPOINT": ENDPOINT,
     "FOUNDRY_IQ_PATTERN": "searchIndex", "FOUNDRY_IQ_KNOWLEDGE_SOURCE_KIND": "searchIndex",
     "FOUNDRY_IQ_INGESTION_PERMISSION_OPTIONS": ["rbacScope"],
@@ -85,7 +87,7 @@ def toolbox_http(monkeypatch):
             kwargs.setdefault("transport", httpx2.MockTransport(boundary))
             super().__init__(**kwargs)
 
-    monkeypatch.setattr("agent_framework_foundry_hosting._toolbox.httpx.AsyncClient", Client)
+    monkeypatch.setattr("agent_framework_foundry._toolbox.httpx.AsyncClient", Client)
     return packets, state, credential
 
 

@@ -116,6 +116,69 @@ async def test_public_citation_annotations_survive_primary_guard(monkeypatch, st
 
 
 @pytest.mark.asyncio
+async def test_guard_flushes_text_before_other_content_and_preserves_metadata():
+    annotation = {"type": "url_citation", "url": "https://source.example.invalid/"}
+    async def updates():
+        yield AgentResponseUpdate(role="assistant", message_id="first", contents=[
+            Content.from_text("short", annotations=[annotation]),
+        ])
+        yield AgentResponseUpdate(role="assistant", message_id="reasoning", contents=[
+            Content(type="text_reasoning", text="thinking"),
+        ])
+        yield AgentResponseUpdate(role="assistant", message_id="second", contents=[
+            Content.from_text("answer"),
+        ], finish_reason="stop")
+
+    context = SimpleNamespace(stream=True, messages=[Message("user", ["Question"])])
+    async def next_call():
+        context.result = ResponseStream(updates(), finalizer=lambda _: AgentResponse(messages=[]))
+    await presentation_middleware.compose(context, next_call, None, None, "a")
+    emitted = [update async for update in context.result]
+    contents = [(update.message_id, content.type, content.text)
+                for update in emitted for content in update.contents if content.text]
+    assert contents == [("first", "text", "short"), ("reasoning", "text_reasoning", "thinking"),
+                        ("second", "text", "answer")]
+    assert any(content.annotations == [annotation] for update in emitted for content in update.contents)
+    assert any(update.finish_reason == "stop" for update in emitted)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("split", [1, 8, 20])
+async def test_guard_keeps_interleaved_parts_snapshots_and_usage(split):
+    raw = "prefix agent_lz_presentation suffix"
+    annotation = {"type": "url_citation", "url": "https://source.example.invalid/"}
+    def part(text, identity, **kwargs):
+        return Content.from_text(text, additional_properties={"core": {"stream_part_id": identity}}, **kwargs)
+    async def updates():
+        yield AgentResponseUpdate(role="assistant", message_id="same", contents=[part(raw[:split], "a")])
+        yield AgentResponseUpdate(role="assistant", message_id="same", contents=[part("other", "b")])
+        yield AgentResponseUpdate(contents=[Content.from_usage({"input_token_count": 2})])
+        yield AgentResponseUpdate(role="assistant", message_id="same", contents=[part(raw[split:], "a")])
+        yield AgentResponseUpdate(role="assistant", message_id="same", contents=[
+            part("", "a", annotations=[annotation]),
+        ])
+        yield AgentResponseUpdate(role="assistant", message_id="same", contents=[
+            part(raw, "a", merge_mode="replace"),
+        ], finish_reason="stop")
+
+    context = SimpleNamespace(stream=True, messages=[Message("user", ["Question"])])
+    async def next_call():
+        context.result = ResponseStream(updates(), finalizer=lambda _: AgentResponse(messages=[]))
+    await presentation_middleware.compose(context, next_call, None, None, "a")
+    emitted = [update async for update in context.result]
+    parts = {"a": "", "b": ""}
+    for update in emitted:
+        for content in update.contents:
+            if content.type == "text":
+                parts[content.additional_properties["core"]["stream_part_id"]] += content.text or ""
+    assert parts == {"a": presentation.guard_primary(raw), "b": "other"}
+    assert any(content.annotations == [annotation] for update in emitted for content in update.contents)
+    assert any(content.type == "usage" and content.usage_details["input_token_count"] == 2
+               for update in emitted for content in update.contents)
+    assert emitted[-1].finish_reason == "stop"
+
+
+@pytest.mark.asyncio
 async def test_retry_processing_uses_one_absolute_budget(monkeypatch, caplog):
     from test_native_presentation import source
     clock = SimpleNamespace(value=0.0)

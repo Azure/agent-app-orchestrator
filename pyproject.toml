@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "Agent Landing Zone Orchestrator"
 requires-python = ">=3.12"
 dependencies = [
-    "agent-framework-core==1.25.0",
-    "agent-framework-foundry==1.16.2",
+    "agent-framework-core==1.29.0",
+    "agent-framework-openai==1.19.1",
+    "agent-framework-foundry==2.1.0",
     "azure-identity==1.27.0",
     "azure-appconfiguration-provider==2.5.1",
     "azure-monitor-opentelemetry==1.8.11",
@@ -13,7 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-hosted = ["agent-framework-foundry-hosting==1.0.0b261112"]
+hosted = [
+    "agent-framework-foundry-hosting==1.0.0rc1",
+    "agent-framework-foundry-hosting-responses==1.0.0rc2",
+]
 container-apps = [
     "agent-framework-durabletask==1.0.0b261029",
     "durabletask==1.13.0", "durabletask-azuremanaged==1.12.0",

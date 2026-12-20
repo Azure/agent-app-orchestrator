@@ -1,2 +1,3 @@
 -r requirements.txt
-agent-framework-foundry-hosting==1.0.0b261112
+agent-framework-foundry-hosting==1.0.0rc1
+agent-framework-foundry-hosting-responses==1.0.0rc2
