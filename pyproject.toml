@@ -19,7 +19,7 @@ hosted = [
     "agent-framework-foundry-hosting-responses==1.0.0rc2",
 ]
 container-apps = [
-    "agent-framework-durabletask==1.0.0b261029",
+    "agent-framework-durabletask==1.0.0",
     "durabletask==1.13.0", "durabletask-azuremanaged==1.12.0",
 ]
 tools = [
