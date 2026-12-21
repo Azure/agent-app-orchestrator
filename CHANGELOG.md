@@ -1,5 +1,19 @@
 # Changelog
 
+## [v7.3.1] - 2026-12-21
+
+### Changed
+
+- **Copilot issue references.** Include verified issue references in agent-created
+  pull request descriptions when issues are associated with the work, without
+  requiring issues or adding blocking checks for contributors.
+
+### Fixed
+
+- **Hosted reasoning streams.** Adopt the Agent Framework streaming-part fix
+  and preserve distinct reasoning and answer parts through presentation guards,
+  preventing valid completion snapshots from aborting a response.
+
 ## [v7.3.0] - 2026-12-07
 
 ### Added
