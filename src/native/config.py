@@ -23,7 +23,7 @@ BASE_KEYS = (
     "AUDIT_EVENTS_ENABLED", "LOG_LEVEL", "APPLICATIONINSIGHTS_CONNECTION_STRING",
     "AZURE_LOG_LEVEL", "AZURE_HTTP_LOG_LEVEL", "AZURE_MONITOR_DISABLE_LOGGING",
     "RETRIEVAL_AUTH_MODE", "ALLOW_ANONYMOUS", "HOSTED_AGENT_AUTH_MODE",
-    "AGENT_PRESENTATION_SETTINGS",
+    "AGENT_PRESENTATION_SETTINGS", "AI_GATEWAY_ENABLED", "AI_GATEWAY_ENDPOINT",
 )
 TOOL_KEYS = {
     "SEARCH_RETRIEVAL_ENABLED": (
@@ -75,6 +75,27 @@ def https_endpoint(value: str, key: str) -> str:
     return value
 
 
+# Native Azure AI Gateway (Agent LZ ADR-0050): callers authenticate with this
+# audience and address model aliases under the default workspace.
+GATEWAY_SCOPE = "https://ai.gateway.azure.com/.default"
+GATEWAY_MODEL_PATH = "/default/models/openai/v1"
+
+
+def gateway_base_url(value: Any) -> str:
+    """Return the Gateway model base URL for a published hostname-only endpoint."""
+    endpoint = urlsplit(https_endpoint(str(value or ""), "AI_GATEWAY_ENDPOINT"))
+    if endpoint.path not in ("", "/"):
+        raise ValueError("AI_GATEWAY_ENDPOINT must be the Gateway hostname URL without a path.")
+    return f"https://{endpoint.netloc}{GATEWAY_MODEL_PATH}"
+
+
+def gateway_route(values: Mapping[str, Any]) -> str | None:
+    """Return the Gateway base URL when routing is enabled; never fall back to direct."""
+    if not enabled(values.get("AI_GATEWAY_ENABLED", False)):
+        return None
+    return gateway_base_url(values.get("AI_GATEWAY_ENDPOINT"))
+
+
 class RuntimeSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     host: Literal["hosted", "container_apps"]
@@ -83,6 +104,7 @@ class RuntimeSettings(BaseModel):
     model: str
     auth_mode: Literal["user_delegated", "service_identity"] = "user_delegated"
     toolbox_endpoint: str | None = None
+    gateway_base_url: str | None = None
 
     @classmethod
     def read(cls, values: Mapping[str, Any], env: Mapping[str, str] | None = None) -> "RuntimeSettings":
@@ -107,6 +129,7 @@ class RuntimeSettings(BaseModel):
             model=str(values.get("CHAT_DEPLOYMENT_NAME") or ""),
             auth_mode=structural["HOSTED_AGENT_AUTH_MODE"] or "user_delegated",
             toolbox_endpoint=values.get("TOOLBOX_ENDPOINT") if enabled(values.get("FOUNDRY_IQ_ENABLED", False)) else None,
+            gateway_base_url=gateway_route(values),
         )
         if not result.model:
             raise ValueError("CHAT_DEPLOYMENT_NAME is required.")
@@ -121,6 +144,18 @@ class RuntimeSettings(BaseModel):
             raise ValueError("Hosted requires one application mode per publication.")
         if enabled(values.get("ALLOW_ANONYMOUS", False)):
             raise ValueError("Native runtime requires authenticated user admission; ALLOW_ANONYMOUS=false.")
+        if result.gateway_base_url is not None:
+            if result.host != "container_apps":
+                raise ValueError(
+                    "AI_GATEWAY_ENABLED requires ORCHESTRATION_HOST=container_apps; "
+                    "only Container Apps identities are authorized as Gateway callers."
+                )
+            if enabled(values.get("SEARCH_RETRIEVAL_ENABLED", False)):
+                raise ValueError(
+                    "AI_GATEWAY_ENABLED cannot serve SEARCH_RETRIEVAL_ENABLED: the Foundry-hosted "
+                    "Azure AI Search tool runs only on the Foundry project endpoint. Use Foundry IQ "
+                    "or multimodal retrieval, or disable the Gateway."
+                )
         if result.auth_mode == "service_identity":
             if result.host != "hosted":
                 raise ValueError("service_identity requires ORCHESTRATION_HOST=hosted.")

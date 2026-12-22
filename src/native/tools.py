@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from agent_framework import FunctionTool
 from agent_framework_foundry import FoundryChatClient
 
-from .config import ConfigView, config_scope, enabled, https_endpoint
+from .config import GATEWAY_SCOPE, ConfigView, config_scope, enabled, gateway_route, https_endpoint
 from .bootstrap import service_version
 
 
@@ -123,8 +123,20 @@ class Embeddings:
 
     async def get_embeddings(self, text: str) -> list[float]:
         from azure.identity.aio import get_bearer_token_provider
-        from openai import AsyncAzureOpenAI
+        from openai import AsyncAzureOpenAI, AsyncOpenAI
 
+        gateway = gateway_route(self.config.values)
+        if gateway is not None:
+            # Gateway routing never falls back to the direct Foundry endpoint.
+            async with AsyncOpenAI(
+                base_url=gateway,
+                api_key=get_bearer_token_provider(self.config.aiocredential, GATEWAY_SCOPE),
+                timeout=30, max_retries=2,
+            ) as client:
+                result = await client.embeddings.create(
+                    model=required(self.config, "EMBEDDING_DEPLOYMENT_NAME"), input=text,
+                )
+            return result.data[0].embedding
         async with AsyncAzureOpenAI(
             azure_endpoint=https_endpoint(required(self.config, "AI_FOUNDRY_ACCOUNT_ENDPOINT"),
                                           "AI_FOUNDRY_ACCOUNT_ENDPOINT"),

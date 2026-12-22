@@ -352,3 +352,151 @@ def test_executable_contract_matches_names():
     contract = json.loads((Path(__file__).parents[1] / "contracts/native-runtime.json").read_text())
     assert contract["agent_name"] == AGENT_NAME and contract["workflow_name"] == WORKFLOW_NAME
     assert contract["migration_engine"] is False
+
+
+# --- Native Azure AI Gateway route (Agent LZ #1023) -------------------------
+
+GATEWAY = {
+    **BASE,
+    "ORCHESTRATION_HOST": "container_apps",
+    "AI_GATEWAY_ENABLED": "true",
+    "AI_GATEWAY_ENDPOINT": "https://gw.eastus2-01.ai.gateway.azure.com",
+}
+
+
+class _Credential:
+    """Sync credential issuing a new short-lived token per request."""
+
+    def __init__(self):
+        self.scopes = []
+
+    def get_token(self, *scopes, **kwargs):
+        from azure.core.credentials import AccessToken
+        import time
+
+        self.scopes.append(scopes)
+        return AccessToken(f"token-{len(self.scopes)}", int(time.time()) + 1)
+
+
+def _responses_payload(text="gateway answer"):
+    return {
+        "id": "resp_1", "object": "response", "created_at": 0, "status": "completed",
+        "model": "model", "output": [{
+            "type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+            "content": [{"type": "output_text", "text": text, "annotations": []}],
+        }],
+        "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2,
+                  "input_tokens_details": {"cached_tokens": 0},
+                  "output_tokens_details": {"reasoning_tokens": 0}},
+    }
+
+
+def _mock_openai(monkeypatch, handler):
+    import httpx
+    import openai
+
+    requests = []
+
+    def record(request):
+        requests.append(request)
+        return handler(request)
+
+    real = openai.AsyncOpenAI
+
+    class Recording(real):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(record)))
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", Recording)
+    return requests
+
+
+def test_gateway_is_off_by_default_and_keeps_the_direct_foundry_route():
+    from agent_framework_foundry import FoundryChatClient
+    from native.agent import model_client
+
+    settings = RuntimeSettings.read({**BASE, "ORCHESTRATION_HOST": "container_apps"}, {})
+
+    assert settings.gateway_base_url is None
+    assert isinstance(model_client(settings, MagicMock()), FoundryChatClient)
+
+
+def test_gateway_route_targets_the_gateway_model_path():
+    settings = RuntimeSettings.read(GATEWAY, {})
+
+    assert settings.gateway_base_url == "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1"
+
+
+@pytest.mark.parametrize("override,message", [
+    ({"AI_GATEWAY_ENDPOINT": ""}, "AI_GATEWAY_ENDPOINT"),
+    ({"AI_GATEWAY_ENDPOINT": "http://gw.example.invalid"}, "AI_GATEWAY_ENDPOINT"),
+    ({"AI_GATEWAY_ENDPOINT": "https://gw.example.invalid/openai"}, "without a path"),
+    ({"ORCHESTRATION_HOST": "hosted"}, "container_apps"),
+    ({"SEARCH_RETRIEVAL_ENABLED": "true"}, "Foundry-hosted"),
+])
+def test_gateway_route_fails_closed_on_unsupported_configuration(override, message):
+    with pytest.raises((ValueError, ValidationError), match=message):
+        RuntimeSettings.read({**GATEWAY, **override}, {})
+
+
+async def test_gateway_model_calls_use_gateway_audience_and_refresh_tokens(monkeypatch):
+    from native.agent import model_client
+
+    requests = _mock_openai(monkeypatch, lambda request: __import__("httpx").Response(200, json=_responses_payload()))
+    credential = _Credential()
+    client = model_client(RuntimeSettings.read(GATEWAY, {}), credential)
+
+    first = await client.get_response([Message("user", ["hello"])])
+    await client.get_response([Message("user", ["again"])])
+
+    assert first.text == "gateway answer"
+    assert [str(request.url) for request in requests] == [
+        "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1/responses",
+    ] * 2
+    assert json.loads(requests[0].content)["model"] == "model"
+    assert {scope for scopes in credential.scopes for scope in scopes} == {"https://ai.gateway.azure.com/.default"}
+    assert [request.headers["authorization"] for request in requests] == ["Bearer token-1", "Bearer token-2"]
+
+
+async def test_gateway_failure_never_falls_back_to_direct_foundry(monkeypatch):
+    import httpx
+    from native.agent import model_client
+
+    requests = _mock_openai(monkeypatch, lambda request: httpx.Response(429, json={"error": {"message": "limit"}}))
+    client = model_client(RuntimeSettings.read(GATEWAY, {}), _Credential())
+
+    with pytest.raises(Exception):
+        await client.get_response([Message("user", ["hello"])])
+
+    assert requests and {request.url.host for request in requests} == {"gw.eastus2-01.ai.gateway.azure.com"}
+
+
+async def test_multimodal_embeddings_use_the_gateway_route(monkeypatch):
+    import httpx
+    from native.tools import Embeddings
+
+    requests = _mock_openai(monkeypatch, lambda request: httpx.Response(200, json={
+        "object": "list", "model": "embedding",
+        "data": [{"object": "embedding", "index": 0, "embedding": [0.5, 0.25]}],
+        "usage": {"prompt_tokens": 1, "total_tokens": 1},
+    }))
+
+    class AsyncCredential:
+        async def get_token(self, *scopes, **kwargs):
+            from azure.core.credentials import AccessToken
+            assert scopes == ("https://ai.gateway.azure.com/.default",)
+            return AccessToken("embedding-token", 4_000_000_000)
+
+    view = ConfigView({**GATEWAY, "EMBEDDING_DEPLOYMENT_NAME": "embedding"}, aiocredential=AsyncCredential())
+
+    assert await Embeddings(view).get_embeddings("text") == [0.5, 0.25]
+    assert str(requests[0].url) == "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1/embeddings"
+    assert requests[0].headers["authorization"] == "Bearer embedding-token"
+
+
+def test_gateway_route_keeps_foundry_iq_toolbox_on_the_project():
+    toolbox = "https://project.example.invalid/toolboxes/kb/mcp?api-version=v1"
+    settings = RuntimeSettings.read({**GATEWAY, "FOUNDRY_IQ_ENABLED": "true", "TOOLBOX_ENDPOINT": toolbox}, {})
+
+    assert settings.toolbox_endpoint == toolbox
+    assert settings.gateway_base_url.startswith("https://gw.")
