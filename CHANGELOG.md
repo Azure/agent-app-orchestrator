@@ -4,7 +4,8 @@
 
 ### Added
 
-- **Native Azure AI Gateway model route.** When Agent Landing Zone publishes`n  `AI_GATEWAY_ENABLED=true`, Container Apps model inference and multimodal
+- **Native Azure AI Gateway model route.** When Agent Landing Zone publishes
+  `AI_GATEWAY_ENABLED=true`, Container Apps model inference and multimodal
   embeddings call the Gateway with a `https://ai.gateway.azure.com` token.
   They never fall back to the direct Foundry route. Hosted publications and
   the Foundry-hosted Search tool fail closed on this route. Foundry IQ
