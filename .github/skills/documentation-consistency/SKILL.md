@@ -27,5 +27,13 @@ contracts local.
 8. Report the central documentation commit or pull request in the
    implementation handoff.
 
+When a documentation PR in `Azure/AI-Landing-Zones` describes behavior that
+is not yet in a **Latest** release, add one line per required release to its
+description, usually the Agent Landing Zone release that pins this component:
+`Release: Azure/agent-landing-zone@vX.Y.Z`. The site's **Release gate** check
+blocks the merge until each named repository's Latest release is that version
+or later. Omit the line for improvements to documentation of behavior already
+in Latest.
+
 A user-visible change is incomplete until documentation is updated or a search
 demonstrates that no published page is affected.
