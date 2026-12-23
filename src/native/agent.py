@@ -1,5 +1,6 @@
 """Shared native Agent definition, not a strategy selector or state abstraction."""
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from pathlib import Path
@@ -7,11 +8,12 @@ from typing import Any
 
 from agent_framework import Agent, AgentContext, ResponseStream, agent_middleware
 from agent_framework_foundry import FoundryChatClient
+from agent_framework_openai import OpenAIChatClient
 
 from util.foundry_platform import FOUNDRY_CALL_ID_HEADER
 
 from .citations import with_document_filepaths
-from .config import FunctionalSnapshot, NativeConfig
+from .config import GATEWAY_SCOPE, FunctionalSnapshot, NativeConfig, RuntimeSettings
 from .contracts import AGENT_NAME
 from .knowledge import KNOWLEDGE_TOOL, enforce_tool_outcomes, knowledge_toolbox
 from .tools import ToolIdentity, compose_tools, retrieval_tool_choice
@@ -63,6 +65,31 @@ def hosted_identity(auth_mode: str = "user_delegated") -> ToolIdentity:
     return ToolIdentity(call_id=call_id)
 
 
+def model_client(settings: RuntimeSettings, credential: Any) -> Any:
+    """Return the selected model route; a Gateway route never falls back to Foundry."""
+    if settings.gateway_base_url is None:
+        return FoundryChatClient(
+            project_endpoint=settings.project_endpoint, model=settings.model,
+            credential=credential, timeout=60,
+        )
+    from azure.identity import get_bearer_token_provider
+    from openai import AsyncOpenAI
+
+    token = get_bearer_token_provider(credential, GATEWAY_SCOPE)
+
+    async def gateway_token() -> str:
+        # The sync credential is safe across Durable activity event loops.
+        return await asyncio.to_thread(token)
+
+    # The Gateway publishes the deployment as a model alias of the same name.
+    return OpenAIChatClient(
+        model=settings.model,
+        async_client=AsyncOpenAI(
+            base_url=settings.gateway_base_url, api_key=gateway_token, timeout=60,
+        ),
+    )
+
+
 def create_agent(
     config: NativeConfig, *, snapshot: FunctionalSnapshot | None = None,
     client: Any = None, identity_provider: Callable[[], ToolIdentity] = ToolIdentity,
@@ -73,10 +100,7 @@ def create_agent(
     settings = config.settings
     if settings is None:
         raise ValueError("Native configuration must be opened before building an agent.")
-    chat_client = client or FoundryChatClient(
-        project_endpoint=settings.project_endpoint, model=settings.model,
-        credential=config.sync_credential, timeout=60,
-    )
+    chat_client = client or model_client(settings, config.sync_credential)
     toolbox = (
         knowledge_toolbox(settings.toolbox_endpoint, config.sync_credential)
         if settings.toolbox_endpoint else None
