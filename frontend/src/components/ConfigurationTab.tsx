@@ -55,8 +55,6 @@ export function ConfigurationTab() {
 
   const load = useCallback(() => {
     const ctrl = new AbortController();
-    setLoading(true);
-    setLoadError(null);
     fetchConfig(ctrl.signal)
       .then((r) => {
         setResp(r);

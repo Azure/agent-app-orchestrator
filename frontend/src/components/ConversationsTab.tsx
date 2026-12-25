@@ -18,39 +18,39 @@ export function ConversationsTab() {
   const [hasMore, setHasMore] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status?: number } | null>(null);
   const [selected, setSelected] = useState<ConversationSummary | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchConversations(
-        {
-          skip: (page - 1) * PAGE_SIZE,
-          limit: PAGE_SIZE,
-          search: search || undefined,
-        },
-        ctrl.signal,
-      );
-      if (ctrl.signal.aborted) return;
-      setItems(res.conversations);
-      setHasMore(res.has_more);
-    } catch (err) {
-      if ((err as Error).name === "AbortError") return;
-      if (err instanceof ApiError) {
-        setError({ status: err.status, message: err.message });
-      } else {
-        setError({ message: (err as Error).message });
-      }
-    } finally {
-      if (!ctrl.signal.aborted) setLoading(false);
-    }
+    fetchConversations(
+      {
+        skip: (page - 1) * PAGE_SIZE,
+        limit: PAGE_SIZE,
+        search: search || undefined,
+      },
+      ctrl.signal,
+    )
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        setItems(res.conversations);
+        setHasMore(res.has_more);
+      })
+      .catch((err) => {
+        if (ctrl.signal.aborted || (err as Error).name === "AbortError") return;
+        if (err instanceof ApiError) {
+          setError({ status: err.status, message: err.message });
+        } else {
+          setError({ message: (err as Error).message });
+        }
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setLoading(false);
+      });
   }, [page, search]);
 
   useEffect(() => {
@@ -61,9 +61,24 @@ export function ConversationsTab() {
   }, [load]);
 
   const handleSearch = useCallback((v: string) => {
+    setLoading(true);
+    setError(null);
     setSearch(v);
     setPage(1);
   }, []);
+
+  const handlePageChange = (nextPage: number) => {
+    if (nextPage === page) return;
+    setLoading(true);
+    setError(null);
+    setPage(nextPage);
+  };
+
+  const handleRefresh = () => {
+    setLoading(true);
+    setError(null);
+    void load();
+  };
 
   if (error) {
     if (error.status === 403) {
@@ -95,7 +110,7 @@ export function ConversationsTab() {
         />
         <div className="flex-1" />
         <button
-          onClick={load}
+          onClick={handleRefresh}
           className="rounded-md p-2 hover:bg-accent"
           title="Refresh"
           aria-label="Refresh"
@@ -144,7 +159,7 @@ export function ConversationsTab() {
         </table>
       </div>
 
-      <Pagination page={page} pageSize={PAGE_SIZE} hasMore={hasMore} onChange={setPage} />
+      <Pagination page={page} pageSize={PAGE_SIZE} hasMore={hasMore} onChange={handlePageChange} />
 
       {selected && (
         <ConversationDetailDialog

@@ -111,14 +111,16 @@ function FoundryThreadNote({ threadId }: { threadId?: string }) {
 }
 
 export function ConversationDetailDialog({ conversation, onClose }: Props) {
+  return <ConversationDetail key={conversation.id} conversation={conversation} onClose={onClose} />;
+}
+
+function ConversationDetail({ conversation, onClose }: Props) {
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const ctrl = new AbortController();
-    setLoading(true);
-    setError(null);
     fetchConversationDetail(conversation.id, ctrl.signal)
       .then((res) => {
         setDetail(res);

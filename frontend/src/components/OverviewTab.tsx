@@ -112,8 +112,6 @@ export function OverviewTab() {
   const load = useCallback(
     (current: OverviewRange) => {
       const ctrl = new AbortController();
-      setLoading(true);
-      setError(null);
       fetchOverview(rangeToQuery(current), ctrl.signal)
         .then((res) => {
           setData(res);
@@ -138,6 +136,13 @@ export function OverviewTab() {
     const cancel = load(range);
     return cancel;
   }, [range, load]);
+
+  const handleRangeChange = (nextRange: OverviewRange) => {
+    if (nextRange === range) return;
+    setLoading(true);
+    setError(null);
+    setRange(nextRange);
+  };
 
   if (error) {
     if (error.status === 403) {
@@ -193,7 +198,7 @@ export function OverviewTab() {
             </span>
           )}
         </div>
-        <RangePicker value={range} onChange={setRange} />
+        <RangePicker value={range} onChange={handleRangeChange} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
