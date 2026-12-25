@@ -9,15 +9,18 @@ interface SearchInputProps {
 
 export function SearchInput({ value, onChange, placeholder }: SearchInputProps) {
   const [local, setLocal] = useState(value);
+  const [previousValue, setPreviousValue] = useState(value);
+
+  if (value !== previousValue) {
+    setPreviousValue(value);
+    setLocal(value);
+  }
 
   useEffect(() => {
+    if (local === value) return;
     const t = setTimeout(() => onChange(local), 300);
     return () => clearTimeout(t);
-  }, [local, onChange]);
-
-  useEffect(() => {
-    setLocal(value);
-  }, [value]);
+  }, [local, onChange, value]);
 
   return (
     <div className="relative max-w-sm">

@@ -39,6 +39,17 @@ export function SignInGate({ authConfig, children }: SignInGateProps) {
   const [reauthenticationRequired, setReauthenticationRequired] = useState(false);
   const [authActionPending, setAuthActionPending] = useState(false);
   const [authActionError, setAuthActionError] = useState("");
+  const accountKey = account?.homeAccountId;
+  const [previousAccountKey, setPreviousAccountKey] = useState(accountKey);
+
+  if (accountKey !== previousAccountKey) {
+    setPreviousAccountKey(accountKey);
+    if (accountKey) {
+      setAccessDenied(false);
+      setReauthenticationRequired(false);
+      setAuthActionError("");
+    }
+  }
 
   useEffect(() => {
     if (!authConfig.authEnabled) return;
@@ -53,19 +64,6 @@ export function SignInGate({ authConfig, children }: SignInGateProps) {
     });
     return () => setAuthErrorHandler(null);
   }, [authConfig.authEnabled]);
-
-  // A fresh sign-in should clear a stale access-denied state (for example
-  // if the operator has just assigned the role and the user re-signs in).
-  // We key on homeAccountId (a stable identifier) rather than the account
-  // object reference so we do not re-fire on every render.
-  const accountKey = account?.homeAccountId;
-  useEffect(() => {
-    if (accountKey) {
-      setAccessDenied(false);
-      setReauthenticationRequired(false);
-      setAuthActionError("");
-    }
-  }, [accountKey]);
 
   async function startAuthentication(forceReauthentication = false) {
     const scope = authConfig.apiScope;
