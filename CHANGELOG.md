@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dashboard dependency security.** Update Vite and es-toolkit to patched
+  versions and resolve dashboard React lint errors.
+
+## [v7.4.0] - 2026-12-23
+
 ### Added
 
 - **Native Azure AI Gateway model route.** When Agent Landing Zone publishes
