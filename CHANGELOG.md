@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v7.4.2] - 2026-12-26
+
 ### Fixed
 
 - **Dashboard stylesheet dependency security.** Update postcss-selector-parser
