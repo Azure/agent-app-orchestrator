@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v7.4.1] - 2026-12-25
+
 ### Fixed
 
 - **Dashboard dependency security.** Update Vite and es-toolkit to patched
