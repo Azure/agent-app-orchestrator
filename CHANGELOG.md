@@ -1,5 +1,12 @@
 # Changelog
 
+## [v7.4.2] - 2026-12-26
+
+### Fixed
+
+- **Dashboard stylesheet dependency security.** Update postcss-selector-parser
+  to a patched version to address excessive CPU use when parsing selectors.
+
 ## [v7.4.1] - 2026-12-25
 
 ### Fixed
