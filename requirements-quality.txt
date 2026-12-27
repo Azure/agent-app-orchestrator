@@ -2,5 +2,5 @@
 ruff==0.16.5
 mypy==2.4.1
 import-linter==2.14
-grimp==3.16
+grimp==3.21
 types-jsonschema==4.26.0.20261006
