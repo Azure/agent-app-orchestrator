@@ -145,11 +145,6 @@ class RuntimeSettings(BaseModel):
         if enabled(values.get("ALLOW_ANONYMOUS", False)):
             raise ValueError("Native runtime requires authenticated user admission; ALLOW_ANONYMOUS=false.")
         if result.gateway_base_url is not None:
-            if result.host != "container_apps":
-                raise ValueError(
-                    "AI_GATEWAY_ENABLED requires ORCHESTRATION_HOST=container_apps; "
-                    "only Container Apps identities are authorized as Gateway callers."
-                )
             if enabled(values.get("SEARCH_RETRIEVAL_ENABLED", False)):
                 raise ValueError(
                     "AI_GATEWAY_ENABLED cannot serve SEARCH_RETRIEVAL_ENABLED: the Foundry-hosted "

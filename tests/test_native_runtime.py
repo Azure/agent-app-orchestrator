@@ -362,6 +362,8 @@ GATEWAY = {
     "AI_GATEWAY_ENABLED": "true",
     "AI_GATEWAY_ENDPOINT": "https://gw.eastus2-01.ai.gateway.azure.com",
 }
+GATEWAY_HOSTS = ("container_apps", "hosted")
+GATEWAY_HOSTNAME = "gw.eastus2-01.ai.gateway.azure.com"
 
 
 class _Credential:
@@ -376,6 +378,18 @@ class _Credential:
 
         self.scopes.append(scopes)
         return AccessToken(f"token-{len(self.scopes)}", int(time.time()) + 1)
+
+
+class _DeniedCredential(_Credential):
+    def get_token(self, *scopes, **kwargs):
+        from azure.core.exceptions import ClientAuthenticationError
+
+        self.scopes.append(scopes)
+        raise ClientAuthenticationError("synthetic token failure")
+
+
+def _direct_route_forbidden(*args, **kwargs):
+    raise AssertionError("An enabled Gateway route constructed the direct Foundry client.")
 
 
 def _responses_payload(text="gateway answer"):
@@ -411,40 +425,50 @@ def _mock_openai(monkeypatch, handler):
     return requests
 
 
-def test_gateway_is_off_by_default_and_keeps_the_direct_foundry_route():
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
+@pytest.mark.parametrize("route", [{}, {"AI_GATEWAY_ENABLED": "false", "AI_GATEWAY_ENDPOINT": ""}])
+def test_gateway_is_off_by_default_and_keeps_the_direct_foundry_route(host, route):
     from agent_framework_foundry import FoundryChatClient
     from native.agent import model_client
 
-    settings = RuntimeSettings.read({**BASE, "ORCHESTRATION_HOST": "container_apps"}, {})
+    settings = RuntimeSettings.read({**BASE, "ORCHESTRATION_HOST": host, **route}, {})
 
     assert settings.gateway_base_url is None
     assert isinstance(model_client(settings, MagicMock()), FoundryChatClient)
 
 
-def test_gateway_route_targets_the_gateway_model_path():
-    settings = RuntimeSettings.read(GATEWAY, {})
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
+def test_gateway_route_targets_the_gateway_model_path(host):
+    settings = RuntimeSettings.read({**GATEWAY, "ORCHESTRATION_HOST": host}, {})
 
+    assert settings.host == host
     assert settings.gateway_base_url == "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1"
 
 
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
 @pytest.mark.parametrize("override,message", [
     ({"AI_GATEWAY_ENDPOINT": ""}, "AI_GATEWAY_ENDPOINT"),
     ({"AI_GATEWAY_ENDPOINT": "http://gw.example.invalid"}, "AI_GATEWAY_ENDPOINT"),
     ({"AI_GATEWAY_ENDPOINT": "https://gw.example.invalid/openai"}, "without a path"),
-    ({"ORCHESTRATION_HOST": "hosted"}, "container_apps"),
     ({"SEARCH_RETRIEVAL_ENABLED": "true"}, "Foundry-hosted"),
 ])
-def test_gateway_route_fails_closed_on_unsupported_configuration(override, message):
+def test_gateway_route_fails_closed_on_unsupported_configuration(host, override, message):
     with pytest.raises((ValueError, ValidationError), match=message):
-        RuntimeSettings.read({**GATEWAY, **override}, {})
+        RuntimeSettings.read({**GATEWAY, "ORCHESTRATION_HOST": host, **override}, {})
 
 
-async def test_gateway_model_calls_use_gateway_audience_and_refresh_tokens(monkeypatch):
+def test_hosted_gateway_keeps_one_application_mode_per_publication():
+    with pytest.raises(ValueError, match="one application mode per publication"):
+        RuntimeSettings.read({**GATEWAY, "ORCHESTRATION_HOST": "hosted", "APPLICATION_MODE": "both"}, {})
+
+
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
+async def test_gateway_model_calls_use_gateway_audience_and_refresh_tokens(monkeypatch, host):
     from native.agent import model_client
 
     requests = _mock_openai(monkeypatch, lambda request: __import__("httpx").Response(200, json=_responses_payload()))
     credential = _Credential()
-    client = model_client(RuntimeSettings.read(GATEWAY, {}), credential)
+    client = model_client(RuntimeSettings.read({**GATEWAY, "ORCHESTRATION_HOST": host}, {}), credential)
 
     first = await client.get_response([Message("user", ["hello"])])
     await client.get_response([Message("user", ["again"])])
@@ -458,20 +482,86 @@ async def test_gateway_model_calls_use_gateway_audience_and_refresh_tokens(monke
     assert [request.headers["authorization"] for request in requests] == ["Bearer token-1", "Bearer token-2"]
 
 
-async def test_gateway_failure_never_falls_back_to_direct_foundry(monkeypatch):
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
+@pytest.mark.parametrize("failure", ["token", "forbidden", "throttled", "timeout"])
+async def test_gateway_failure_never_falls_back_to_direct_foundry(monkeypatch, host, failure):
     import httpx
-    from native.agent import model_client
+    from native import agent
 
-    requests = _mock_openai(monkeypatch, lambda request: httpx.Response(429, json={"error": {"message": "limit"}}))
-    client = model_client(RuntimeSettings.read(GATEWAY, {}), _Credential())
+    monkeypatch.setattr(agent, "FoundryChatClient", _direct_route_forbidden)
+
+    def gateway(request):
+        if failure == "timeout":
+            raise httpx.ReadTimeout("synthetic timeout", request=request)
+        return httpx.Response(403 if failure == "forbidden" else 429, json={"error": {"message": "denied"}})
+
+    requests = _mock_openai(monkeypatch, gateway)
+    credential = _DeniedCredential() if failure == "token" else _Credential()
+    client = agent.model_client(RuntimeSettings.read({**GATEWAY, "ORCHESTRATION_HOST": host}, {}), credential)
 
     with pytest.raises(Exception):
         await client.get_response([Message("user", ["hello"])])
 
-    assert requests and {request.url.host for request in requests} == {"gw.eastus2-01.ai.gateway.azure.com"}
+    assert {request.url.host for request in requests} == (set() if failure == "token" else {GATEWAY_HOSTNAME})
+    assert {scope for scopes in credential.scopes for scope in scopes} == {"https://ai.gateway.azure.com/.default"}
 
 
-async def test_multimodal_embeddings_use_the_gateway_route(monkeypatch):
+def _gateway_stream(payload):
+    item = payload["output"][0]
+    events = [
+        {"type": "response.output_item.added", "output_index": 0, "item": item},
+        {"type": "response.output_text.delta", "output_index": 0, "content_index": 0,
+         "item_id": item["id"], "delta": "gateway answer", "logprobs": []},
+        {"type": "response.completed", "response": payload},
+    ]
+    return "".join(f"data: {json.dumps(event)}\n\n" for event in events) + "data: [DONE]\n\n"
+
+
+def _hosted_status(response, stream):
+    if not stream:
+        return response.json()["status"]
+    terminal = [line for line in response.text.splitlines() if line.startswith("event: response.")]
+    return terminal[-1].removeprefix("event: response.")
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("outcome", ["completed", "failed"])
+async def test_hosted_publication_reaches_the_model_only_through_the_gateway(monkeypatch, tmp_path, outcome, stream):
+    import httpx
+    from native import agent, hosted
+
+    monkeypatch.setenv("AGENTSERVER_STATE_ROOT", str(tmp_path))
+    monkeypatch.setenv("FOUNDRY_AGENT_SESSION_ID", "gateway-session")
+    monkeypatch.setattr(agent, "FoundryChatClient", _direct_route_forbidden)
+
+    def gateway(request):
+        if outcome == "failed":
+            return httpx.Response(403, json={"error": {"message": "caller lacks the Gateway role"}})
+        if json.loads(request.content).get("stream"):
+            return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                                  content=_gateway_stream(_responses_payload()))
+        return httpx.Response(200, json=_responses_payload())
+
+    requests = _mock_openai(monkeypatch, gateway)
+    config = fake_config(GATEWAY, mode="conversational")
+    config.sync_credential = credential = _Credential()
+    server = hosted.build_server(config)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=server), base_url="http://test") as client:
+        response = await client.post("/responses", headers={
+            "x-agent-user-id": "synthetic-user", "x-agent-foundry-call-id": "synthetic-call",
+        }, json={"input": "hello", "store": True, "stream": stream})
+
+    assert config.settings.host == "hosted"
+    assert response.status_code == 200, response.text
+    assert _hosted_status(response, stream) == outcome
+    assert requests and {str(request.url) for request in requests} == {
+        "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1/responses",
+    }
+    assert {scope for scopes in credential.scopes for scope in scopes} == {"https://ai.gateway.azure.com/.default"}
+
+
+@pytest.mark.parametrize("host", GATEWAY_HOSTS)
+async def test_multimodal_embeddings_use_the_gateway_route(monkeypatch, host):
     import httpx
     from native.tools import Embeddings
 
@@ -487,7 +577,8 @@ async def test_multimodal_embeddings_use_the_gateway_route(monkeypatch):
             assert scopes == ("https://ai.gateway.azure.com/.default",)
             return AccessToken("embedding-token", 4_000_000_000)
 
-    view = ConfigView({**GATEWAY, "EMBEDDING_DEPLOYMENT_NAME": "embedding"}, aiocredential=AsyncCredential())
+    view = ConfigView({**GATEWAY, "ORCHESTRATION_HOST": host, "EMBEDDING_DEPLOYMENT_NAME": "embedding"},
+                      aiocredential=AsyncCredential())
 
     assert await Embeddings(view).get_embeddings("text") == [0.5, 0.25]
     assert str(requests[0].url) == "https://gw.eastus2-01.ai.gateway.azure.com/default/models/openai/v1/embeddings"
