@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Hosted publications can use the native Azure AI Gateway.** With
+  `AI_GATEWAY_ENABLED=true`, `ORCHESTRATION_HOST=hosted` now starts and sends
+  model inference and multimodal embeddings to the Gateway with a
+  `https://ai.gateway.azure.com` token, as Container Apps already did. This
+  requires Agent Landing Zone v7.7.1 or later, which grants each Hosted
+  publication the AI Gateway Models User role. Gateway token, authorization and
+  network failures still never fall back to the direct Foundry route. The
+  Foundry-hosted Search tool still fails closed with the Gateway, and Hosted
+  still requires one application mode per publication.
+
 ## [v7.4.2] - 2026-12-26
 
 ### Fixed
