@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v7.5.0] - 2026-12-28
+
 ### Changed
 
 - **Hosted publications can use the native Azure AI Gateway.** With
