@@ -1,5 +1,13 @@
 # Changelog
 
+## [v7.5.1] - 2026-12-30
+
+### Fixed
+
+- **Minimatch security update.** Update the vulnerable dashboard tooling
+  dependency to 11.0.31 and its compatible lockfile dependencies, mitigating
+  the superlinear glob-compilation CPU denial-of-service advisory.
+
 ## [v7.5.0] - 2026-12-28
 
 ### Changed
